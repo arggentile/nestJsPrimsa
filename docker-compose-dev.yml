@@ -1,0 +1,85 @@
+services:
+  # ============================================
+  # PostgreSQL - Base de datos
+  # ============================================
+  postgres:
+    image: postgres:16-alpine
+    # container_name: pruebaprisma-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agus
+      POSTGRES_PASSWORD: agus123
+      POSTGRES_DB: prisma
+      # Configuración de encoding para español (acentos, ñ)
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    ports:
+      # Exponemos al host para poder conectarnos con DBeaver, TablePlus, psql, etc.
+      # En producción esto se quitaría por seguridad
+      - "5432:5432"
+    volumes:
+      # Volume nombrado: los datos persisten aunque destruyas el contenedor
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # Verifica que Postgres esté aceptando conexiones
+      # Otros servicios pueden esperar a que este healthcheck pase
+      test: ["CMD-SHELL", "pg_isready -U agus -d prisma"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - pruebaprisma-net
+
+  # ============================================
+  # Backend - Express + Prisma + TypeScript
+  # ============================================
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    # container_name: pruebaprisma-backend
+    restart: unless-stopped
+    environment:
+      # DATABASE_URL usa "postgres" como hostname (nombre del servicio)
+      # Los contenedores en la misma red se ven por nombre de servicio
+      DATABASE_URL: postgresql://agus:agus123@postgres:5432/prisma?schema=public
+      PORT: 3001
+      NODE_ENV: development
+      CORS_ORIGIN: http://localhost:5173
+    ports:
+      - "3001:3001"
+    volumes:
+      # Montamos src/ para hot reload (tsx watch detecta cambios)
+      - ./app:/app/app
+      # Montamos prisma/ por si editamos el schema
+      - ./prisma:/app/prisma
+      # Volume anónimo: protege node_modules del contenedor
+      # Sin esto, el node_modules del host (si existe) pisaría al del contenedor
+      - /app/node_modules
+    depends_on:
+      postgres:
+        # Espera al healthcheck de postgres, no solo a que arranque el contenedor
+        condition: service_healthy
+    networks:
+      - pruebaprisma-net
+    # Comando compuesto: primero aplica migraciones, después arranca el server
+    # Sin esto, el server podría arrancar antes que existan las tablas
+    # command: sh -c "npx prisma migrate deploy && npm run dev"
+    # command: sh -c "npm run dev"
+
+  
+# ============================================
+# Networks
+# ============================================
+networks:
+  pruebaprisma-net:
+    driver: bridge
+
+# ============================================
+# Volumes
+# ============================================
+volumes:
+  # Volume nombrado para los datos de Postgres
+  # Sobrevive a `docker compose down`, solo se borra con `docker compose down -v`
+  postgres_data:
+    driver: local

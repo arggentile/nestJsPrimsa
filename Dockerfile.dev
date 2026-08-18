@@ -1,0 +1,38 @@
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Prisma necesita openssl en Alpine. Sin esto tira errores raros al conectar a Postgres.
+RUN apk add --no-cache openssl python3 make g++
+
+# Limitamos memoria de Node para evitar OOM (exit code 254 en npm install)
+ENV NODE_OPTIONS="--max-old-space-size=2048"
+
+# Config npm más tolerante
+RUN npm config set fetch-timeout 600000 && \
+    npm config set fetch-retries 5 && \
+    npm config set maxsockets 3
+
+# Copiamos package files primero (cache de Docker)
+# COPY package*.json ./
+
+COPY . .
+
+# Instalamos dependencias
+# RUN npm install --no-audit --no-fund
+
+# Copiamos el schema de Prisma para poder generar el cliente
+# El cliente Prisma es código autogenerado que depende del schema
+# COPY prisma ./prisma
+
+# Generamos el cliente Prisma (crea node_modules/.prisma/client)
+# RUN npx prisma generate 
+
+# El resto del código se monta con volume desde docker-compose
+# para tener hot reload
+
+EXPOSE 3001
+
+# tsx watch reinicia el server automáticamente cuando cambian los .ts
+# iniciaol si queres instalar desde cero un proyecto con estructura de vite o nestJs
+CMD ["sleep", "infinity"]
